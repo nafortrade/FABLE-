@@ -8,81 +8,66 @@ const SPOTLIGHT_R = 260;
 const BASE_IMAGE = '/base.jpg';
 const REVEAL_IMAGE = '/reveal.jpg';
 
-function RevealLayer({
-  image,
-  cursorX,
-  cursorY,
-}: {
-  image: string;
-  cursorX: number;
-  cursorY: number;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+function RevealLayer({ image }: { image: string }) {
   const revealRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const resize = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+    const reveal = revealRef.current;
+    if (!reveal) return;
+
+    const mouse = { x: -9999, y: -9999 };
+    const smooth = { x: -9999, y: -9999 };
+    let raf: number;
+
+    const onMouseMove = (e: MouseEvent) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      // jump straight to the cursor on first contact instead of easing in from off-screen
+      if (smooth.x === -9999) {
+        smooth.x = e.clientX;
+        smooth.y = e.clientY;
+      }
     };
-    resize();
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
+
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const dx = mouse.x - smooth.x;
+      const dy = mouse.y - smooth.y;
+      if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) return;
+      smooth.x += dx * 0.1;
+      smooth.y += dy * 0.1;
+      const rect = reveal.getBoundingClientRect();
+      const x = smooth.x - rect.left;
+      const y = smooth.y - rect.top;
+      const mask = `radial-gradient(circle ${SPOTLIGHT_R}px at ${x}px ${y}px, rgba(255,255,255,1) 0%, rgba(255,255,255,1) 40%, rgba(255,255,255,0.75) 60%, rgba(255,255,255,0.4) 75%, rgba(255,255,255,0.12) 88%, rgba(255,255,255,0) 100%)`;
+      reveal.style.maskImage = mask;
+      reveal.style.webkitMaskImage = mask;
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      cancelAnimationFrame(raf);
+    };
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const reveal = revealRef.current;
-    if (!canvas || !reveal) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const gradient = ctx.createRadialGradient(cursorX, cursorY, 0, cursorX, cursorY, SPOTLIGHT_R);
-    gradient.addColorStop(0, 'rgba(255,255,255,1)');
-    gradient.addColorStop(0.4, 'rgba(255,255,255,1)');
-    gradient.addColorStop(0.6, 'rgba(255,255,255,0.75)');
-    gradient.addColorStop(0.75, 'rgba(255,255,255,0.4)');
-    gradient.addColorStop(0.88, 'rgba(255,255,255,0.12)');
-    gradient.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(cursorX, cursorY, SPOTLIGHT_R, 0, Math.PI * 2);
-    ctx.fill();
-
-    const mask = `url(${canvas.toDataURL()})`;
-    reveal.style.maskImage = mask;
-    reveal.style.webkitMaskImage = mask;
-    reveal.style.maskSize = '100% 100%';
-    reveal.style.webkitMaskSize = '100% 100%';
-  }, [cursorX, cursorY]);
-
   return (
-    <>
-      <canvas
-        ref={canvasRef}
-        className="pointer-events-none absolute inset-0"
-        style={{ display: 'none' }}
-      />
-      <div
-        ref={revealRef}
-        className="pointer-events-none absolute inset-0 z-30 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${image})` }}
-      />
-    </>
+    <div
+      ref={revealRef}
+      className="pointer-events-none absolute inset-0 z-30 bg-cover bg-center bg-no-repeat"
+      style={{
+        backgroundImage: `url(${image})`,
+        maskImage: 'radial-gradient(circle 0px at -9999px -9999px, transparent, transparent)',
+        WebkitMaskImage: 'radial-gradient(circle 0px at -9999px -9999px, transparent, transparent)',
+      }}
+    />
   );
 }
 
 export default function App() {
   const [progress, setProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
-
-  const [cursorPos, setCursorPos] = useState({ x: -999, y: -999 });
-  const mouse = useRef({ x: -999, y: -999 });
-  const smooth = useRef({ x: -999, y: -999 });
-  const spotlightRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onScroll = () => {
@@ -98,31 +83,6 @@ export default function App() {
     return () => {
       window.removeEventListener('scroll', onScroll);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
-      mouse.current.x = e.clientX;
-      mouse.current.y = e.clientY;
-      if (smooth.current.x === -999) {
-        smooth.current.x = e.clientX;
-        smooth.current.y = e.clientY;
-      }
-    };
-
-    const tick = () => {
-      smooth.current.x += (mouse.current.x - smooth.current.x) * 0.1;
-      smooth.current.y += (mouse.current.y - smooth.current.y) * 0.1;
-      setCursorPos({ x: smooth.current.x, y: smooth.current.y });
-      spotlightRafRef.current = requestAnimationFrame(tick);
-    };
-
-    window.addEventListener('mousemove', onMouseMove);
-    spotlightRafRef.current = requestAnimationFrame(tick);
-    return () => {
-      window.removeEventListener('mousemove', onMouseMove);
-      if (spotlightRafRef.current !== null) cancelAnimationFrame(spotlightRafRef.current);
     };
   }, []);
 
@@ -178,7 +138,7 @@ export default function App() {
           className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
           style={{ backgroundImage: `url(${BASE_IMAGE})` }}
         />
-        <RevealLayer image={REVEAL_IMAGE} cursorX={cursorPos.x} cursorY={cursorPos.y} />
+        <RevealLayer image={REVEAL_IMAGE} />
         <div
           className="relative z-10 flex flex-col items-center px-5 text-center"
           style={{
