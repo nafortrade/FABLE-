@@ -3,9 +3,86 @@ import { Menu } from 'lucide-react';
 
 const NAV_ITEMS = ['Course', 'Field Guides', 'Geology', 'Plans', 'Live Tour'];
 
+const SPOTLIGHT_R = 260;
+
+const BASE_IMAGE = '/base.jpg';
+const REVEAL_IMAGE = '/reveal.jpg';
+
+function RevealLayer({
+  image,
+  cursorX,
+  cursorY,
+}: {
+  image: string;
+  cursorX: number;
+  cursorY: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const revealRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const resize = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const reveal = revealRef.current;
+    if (!canvas || !reveal) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const gradient = ctx.createRadialGradient(cursorX, cursorY, 0, cursorX, cursorY, SPOTLIGHT_R);
+    gradient.addColorStop(0, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.4, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.6, 'rgba(255,255,255,0.75)');
+    gradient.addColorStop(0.75, 'rgba(255,255,255,0.4)');
+    gradient.addColorStop(0.88, 'rgba(255,255,255,0.12)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(cursorX, cursorY, SPOTLIGHT_R, 0, Math.PI * 2);
+    ctx.fill();
+
+    const mask = `url(${canvas.toDataURL()})`;
+    reveal.style.maskImage = mask;
+    reveal.style.webkitMaskImage = mask;
+    reveal.style.maskSize = '100% 100%';
+    reveal.style.webkitMaskSize = '100% 100%';
+  }, [cursorX, cursorY]);
+
+  return (
+    <>
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none absolute inset-0"
+        style={{ display: 'none' }}
+      />
+      <div
+        ref={revealRef}
+        className="pointer-events-none absolute inset-0 z-30 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: `url(${image})` }}
+      />
+    </>
+  );
+}
+
 export default function App() {
   const [progress, setProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
+
+  const [cursorPos, setCursorPos] = useState({ x: -999, y: -999 });
+  const mouse = useRef({ x: -999, y: -999 });
+  const smooth = useRef({ x: -999, y: -999 });
+  const spotlightRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onScroll = () => {
@@ -21,6 +98,31 @@ export default function App() {
     return () => {
       window.removeEventListener('scroll', onScroll);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      mouse.current.x = e.clientX;
+      mouse.current.y = e.clientY;
+      if (smooth.current.x === -999) {
+        smooth.current.x = e.clientX;
+        smooth.current.y = e.clientY;
+      }
+    };
+
+    const tick = () => {
+      smooth.current.x += (mouse.current.x - smooth.current.x) * 0.1;
+      smooth.current.y += (mouse.current.y - smooth.current.y) * 0.1;
+      setCursorPos({ x: smooth.current.x, y: smooth.current.y });
+      spotlightRafRef.current = requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    spotlightRafRef.current = requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      if (spotlightRafRef.current !== null) cancelAnimationFrame(spotlightRafRef.current);
     };
   }, []);
 
@@ -72,6 +174,11 @@ export default function App() {
         className="relative flex h-screen w-full items-center justify-center overflow-hidden bg-black"
         style={{ height: '100dvh' }}
       >
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
+          style={{ backgroundImage: `url(${BASE_IMAGE})` }}
+        />
+        <RevealLayer image={REVEAL_IMAGE} cursorX={cursorPos.x} cursorY={cursorPos.y} />
         <div
           className="relative z-10 flex flex-col items-center px-5 text-center"
           style={{
